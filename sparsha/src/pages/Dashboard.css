@@ -1,0 +1,105 @@
+.dashboard { min-height: 100vh; display: flex; flex-direction: column; }
+.dash-body { padding: 2.5rem 5vw; flex: 1; max-width: 1200px; margin: 0 auto; width: 100%; }
+.dash-section { }
+
+/* active nav tab */
+.tab-active { color: var(--teal) !important; border-bottom: 2px solid var(--teal); border-radius: 0 !important; }
+
+/* Stat cards */
+.dash-stat-card { cursor: default; transition: transform 0.2s, box-shadow 0.2s; }
+.dash-stat-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+.dsc-icon { font-size: 2rem; margin-bottom: 0.5rem; }
+.dsc-label { font-size: 0.82rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.dsc-value { font-family: var(--font-display); font-size: 1.8rem; font-weight: 900; margin: 0.25rem 0; }
+.dsc-cta { font-size: 0.8rem; color: var(--teal); font-weight: 600; margin-top: 0.25rem; }
+
+/* Info banner */
+.info-banner {
+  display: flex; align-items: flex-start; gap: 1rem;
+  background: #f0fdfa; border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 1.25rem 1.5rem;
+  margin-top: 2rem; font-size: 0.95rem; color: var(--slate); line-height: 1.6;
+}
+.ib-icon { font-size: 1.5rem; flex-shrink: 0; }
+
+/* Form card */
+.form-card { max-width: 700px; }
+
+/* Model note */
+.model-note { font-size: 0.85rem; color: var(--muted); max-width: 700px; }
+
+/* Voice card */
+.voice-card { max-width: 600px; }
+.voice-steps { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1.5rem; }
+.vs-step { display: flex; align-items: center; gap: 0.75rem; font-size: 0.95rem; color: var(--slate); }
+.vs-step span {
+  width: 26px; height: 26px; border-radius: 50%;
+  background: var(--teal); color: white;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.8rem; font-weight: 700; flex-shrink: 0;
+}
+.voice-upload-zone {
+  border: 2px dashed var(--border); border-radius: 14px;
+  padding: 2.5rem; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 1rem;
+  color: var(--muted);
+}
+.vuz-icon { font-size: 3rem; }
+.vuz-note { font-size: 0.8rem; }
+.voice-processing {
+  display: flex; align-items: center; gap: 0.75rem;
+  margin-top: 1rem; color: var(--teal); font-weight: 500;
+}
+.spinner {
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 2.5px solid var(--border);
+  border-top-color: var(--teal);
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.voice-result { margin-top: 1.5rem; text-align: center; }
+.voice-result h3 { font-size: 1.1rem; margin-bottom: 1rem; }
+.vr-note { font-size: 0.82rem; color: var(--muted); margin-top: 0.75rem; background: #f8fffe; padding: 0.75rem; border-radius: 10px; }
+
+/* Risk Gauge */
+.risk-gauge { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 1.5rem; }
+.gauge-label { font-weight: 600; font-size: 0.95rem; color: var(--slate); }
+.gauges-row { display: flex; gap: 1rem; flex-wrap: wrap; }
+.gauges-row .card { flex: 1; min-width: 160px; }
+
+/* SHAP */
+.shap-card h3 { margin-bottom: 0.75rem; }
+.shap-row { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.75rem; }
+.shap-label { width: 160px; font-size: 0.85rem; color: var(--slate); flex-shrink: 0; }
+.shap-bar-wrap { flex: 1; background: #f1f5f9; border-radius: 999px; height: 10px; overflow: hidden; }
+.shap-bar { height: 100%; border-radius: 999px; transition: width 0.8s ease; }
+.shap-val { width: 36px; text-align: right; font-size: 0.82rem; font-weight: 700; color: var(--slate); }
+
+/* Patient table */
+.patient-table { width: 100%; border-collapse: collapse; }
+.patient-table th {
+  background: #f8fffe; padding: 0.9rem 1.25rem;
+  text-align: left; font-size: 0.82rem; font-weight: 700;
+  color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--border);
+}
+.patient-table td { padding: 0.9rem 1.25rem; border-bottom: 1px solid #f1f5f9; font-size: 0.9rem; }
+.patient-table tr:hover td { background: #f0fdfa; }
+.selected-row td { background: #e0fdf4 !important; }
+
+/* Patient header */
+.patient-header { display: flex; justify-content: space-between; align-items: center; }
+
+/* Empty state */
+.empty-state {
+  text-align: center; padding: 4rem 2rem;
+  display: flex; flex-direction: column; align-items: center; gap: 1rem;
+  color: var(--muted);
+}
+
+@media (max-width: 768px) {
+  .dash-body { padding: 1.5rem 1rem; }
+  .gauges-row { flex-direction: column; }
+  .patient-table { font-size: 0.78rem; }
+  .patient-table th, .patient-table td { padding: 0.6rem 0.75rem; }
+}
