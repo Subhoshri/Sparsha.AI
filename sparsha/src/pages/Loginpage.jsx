@@ -43,13 +43,13 @@ export default function LoginPage({ onLogin, navigate }) {
               className={`role-btn ${role === "patient" ? "active" : ""}`}
               onClick={() => setRole("patient")}
             >
-              <span>🤱</span> Patient
+              Patient
             </button>
             <button
               className={`role-btn ${role === "doctor" ? "active" : ""}`}
               onClick={() => setRole("doctor")}
             >
-              <span>👨‍⚕️</span> Doctor
+              Doctor
             </button>
           </div>
 

@@ -1,32 +1,30 @@
-import { useState } from "react";
-import LoginPage from "./pages/LoginPage";
+import { useAuth } from "./context/AuthContext";
 import LandingPage from "./pages/LandingPage";
+import LoginPage from "./pages/LoginPage";
 import PatientDashboard from "./pages/PatientDashboard";
 import DoctorDashboard from "./pages/DoctorDashboard";
+import NotFoundPage from "./pages/NotFoundPage";
+import LoadingScreen from "./components/LoadingScreen";
 import "./styles/global.css";
+import { useState } from "react";
 
 export default function App() {
+  const { user, profile, loading } = useAuth();
   const [page, setPage] = useState("landing");
-  const [user, setUser] = useState(null);
 
-  const navigate = (p) => setPage(p);
+  // Spinner while Firebase checks auth state on page load
+  if (loading) return <LoadingScreen />;
 
-  const handleLogin = (role) => {
-    setUser({ role });
-    setPage(role === "doctor" ? "doctor" : "patient");
-  };
+  // If logged in, route to correct dashboard (ignores page state)
+  if (user && profile) {
+    return profile.role === "doctor"
+      ? <DoctorDashboard />
+      : <PatientDashboard />;
+  }
 
-  const handleLogout = () => {
-    setUser(null);
-    setPage("landing");
-  };
+  // Public pages
+  if (page === "landing") return <LandingPage navigate={setPage} />;
+  if (page === "login")   return <LoginPage navigate={setPage} />;
 
-  return (
-    <div className="app">
-      {page === "landing" && <LandingPage navigate={navigate} />}
-      {page === "login" && <LoginPage onLogin={handleLogin} navigate={navigate} />}
-      {page === "patient" && <PatientDashboard onLogout={handleLogout} navigate={navigate} />}
-      {page === "doctor" && <DoctorDashboard onLogout={handleLogout} navigate={navigate} />}
-    </div>
-  );
+  return <NotFoundPage navigate={setPage} />;
 }

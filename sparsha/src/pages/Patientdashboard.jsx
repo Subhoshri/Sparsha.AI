@@ -80,7 +80,7 @@ export default function PatientDashboard({ onLogout }) {
         {/* ── OVERVIEW ── */}
         {tab === "Overview" && (
           <div className="dash-section">
-            <h1 className="section-title">Welcome back 👋</h1>
+            <h1 className="section-title">Welcome back</h1>
             <p className="section-sub" style={{marginBottom:"2rem"}}>Here's your health summary. Complete your GDM assessment to see your risk score.</p>
             <div className="grid-3">
               <div className="card dash-stat-card" onClick={() => setTab("GDM Assessment")} style={{cursor:"pointer"}}>
