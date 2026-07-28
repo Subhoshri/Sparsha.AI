@@ -14,10 +14,9 @@ export default function App() {
   // demo mode — bypasses Firebase entirely
   const [demoRole, setDemoRole] = useState(null); // "patient" | "doctor" | null
 
-  // Spinner while Firebase checks auth state on page load
+  // Spinner while Firebase checks auth state on page load 
   if (loading) return <LoadingScreen />;
 
-  // ── Demo mode (no Firebase needed) ──────────────────────────────
   if (demoRole === "patient") {
     return <PatientDashboard onLogout={() => setDemoRole(null)} demo />;
   }
