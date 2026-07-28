@@ -1,4 +1,4 @@
-import "./LandingPage.css";
+import "./Landingpage.css";
 
 const stats = [
   { value: "23M+", label: "GDM cases globally per year" },
