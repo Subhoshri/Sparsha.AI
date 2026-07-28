@@ -151,3 +151,27 @@ body {
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
   .nav { padding: 1rem 1.25rem; }
 }
+
+/* ── Form validation ─────────────────────────── */
+.input-error {
+  border-color: #fca5a5 !important;
+  background: #fff5f5 !important;
+}
+.input-error:focus {
+  border-color: #f87171 !important;
+  box-shadow: 0 0 0 3px rgba(239,68,68,.12) !important;
+}
+.field-error {
+  font-size: .75rem;
+  color: #dc2626;
+  font-weight: 500;
+  margin-top: .15rem;
+}
+
+/* ── Doctor overview stat cards ─────────────── */
+.dsc { transition: transform .2s, box-shadow .2s; }
+.dsc:hover { transform: translateY(-3px); box-shadow: var(--sh-lg); }
+.dsc-val {
+  font-family: var(--font-d);
+  font-size: 2rem; font-weight: 900; margin: .25rem 0;
+}

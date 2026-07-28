@@ -10,21 +10,31 @@ import { useState } from "react";
 
 export default function App() {
   const { user, profile, loading } = useAuth();
-  const [page, setPage] = useState("landing");
+  const [page, setPage]   = useState("landing");
+  // demo mode — bypasses Firebase entirely
+  const [demoRole, setDemoRole] = useState(null); // "patient" | "doctor" | null
 
   // Spinner while Firebase checks auth state on page load
   if (loading) return <LoadingScreen />;
 
-  // If logged in, route to correct dashboard (ignores page state)
-  if (user && profile) {
-    return profile.role === "doctor"
-      ? <DoctorDashboard />
-      : <PatientDashboard />;
+  // ── Demo mode (no Firebase needed) ──────────────────────────────
+  if (demoRole === "patient") {
+    return <PatientDashboard onLogout={() => setDemoRole(null)} demo />;
+  }
+  if (demoRole === "doctor") {
+    return <DoctorDashboard onLogout={() => setDemoRole(null)} demo />;
   }
 
-  // Public pages
+  // ── Real Firebase auth ───────────────────────────────────────────
+  if (user && profile) {
+    return profile.role === "doctor"
+      ? <DoctorDashboard onLogout={() => {}} />
+      : <PatientDashboard onLogout={() => {}} />;
+  }
+
+  // ── Public pages ─────────────────────────────────────────────────
   if (page === "landing") return <LandingPage navigate={setPage} />;
-  if (page === "login")   return <LoginPage navigate={setPage} />;
+  if (page === "login")   return <LoginPage navigate={setPage} onDemo={setDemoRole} />;
 
   return <NotFoundPage navigate={setPage} />;
 }

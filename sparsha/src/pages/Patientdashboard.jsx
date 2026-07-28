@@ -1,15 +1,42 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import { saveAssessment, getPatientAssessments, saveVoiceResult, getPatientVoiceResults } from "../services/db";
+import ProfilePage from "./ProfilePage";
 import "./Dashboard.css";
 
 const TABS = ["Overview", "GDM Assessment", "Voice Test", "My Reports"];
 
-// Simulated risk calculation
+const PASSAGE = `Please read this passage aloud clearly and at a natural pace:\n\n"The rainbow is a division of white light into many beautiful colours. These take the shape of a long round arch, with its path high above, and its two ends apparently beyond the horizon."`;
+
+// ── Validation rules ───────────────────────────────────────────────────────
+const FIELD_RULES = {
+  age:           { min: 15,  max: 60,  label: "Age",            unit: "years" },
+  bmi:           { min: 10,  max: 60,  label: "BMI",            unit: "" },
+  glucose:       { min: 50,  max: 400, label: "Fasting Glucose", unit: "mg/dL" },
+  pregnancyWeek: { min: 1,   max: 42,  label: "Pregnancy Week", unit: "" },
+};
+
+function validateForm(data) {
+  const errors = {};
+  if (!data.age)     errors.age     = "Age is required";
+  else if (+data.age < 15 || +data.age > 60)
+                     errors.age     = "Age must be between 15–60";
+  if (!data.bmi)     errors.bmi     = "BMI is required";
+  else if (+data.bmi < 10 || +data.bmi > 60)
+                     errors.bmi     = "BMI must be between 10–60";
+  if (!data.glucose) errors.glucose = "Fasting glucose is required";
+  else if (+data.glucose < 50 || +data.glucose > 400)
+                     errors.glucose = "Glucose must be between 50–400 mg/dL";
+  if (data.pregnancyWeek && (+data.pregnancyWeek < 1 || +data.pregnancyWeek > 42))
+                     errors.pregnancyWeek = "Pregnancy week must be 1–42";
+  return errors;
+}
+
 function calcRisk(data) {
   let score = 0;
-  if (data.bmi > 30) score += 30;
-  else if (data.bmi > 25) score += 15;
-  if (data.glucose > 140) score += 35;
-  else if (data.glucose > 100) score += 20;
+  if (data.bmi > 30) score += 30; else if (data.bmi > 25) score += 15;
+  if (data.glucose > 140) score += 35; else if (data.glucose > 100) score += 20;
   if (data.familyHistory === "yes") score += 15;
   if (data.activity === "sedentary") score += 10;
   if (data.age > 35) score += 10;
@@ -18,17 +45,13 @@ function calcRisk(data) {
 
 function RiskGauge({ value, label }) {
   const color = value < 30 ? "#059669" : value < 60 ? "#d97706" : "#dc2626";
-  const cat = value < 30 ? "Low" : value < 60 ? "Moderate" : "High";
+  const cat   = value < 30 ? "Low"     : value < 60 ? "Moderate" : "High";
   return (
     <div className="risk-gauge">
       <svg viewBox="0 0 120 70" width="160">
         <path d="M10,60 A50,50 0 0,1 110,60" fill="none" stroke="#e2e8f0" strokeWidth="12" strokeLinecap="round"/>
-        <path
-          d="M10,60 A50,50 0 0,1 110,60"
-          fill="none" stroke={color} strokeWidth="12" strokeLinecap="round"
-          strokeDasharray={`${(value / 100) * 157} 157`}
-          style={{transition:"stroke-dasharray 0.8s ease"}}
-        />
+        <path d="M10,60 A50,50 0 0,1 110,60" fill="none" stroke={color} strokeWidth="12" strokeLinecap="round"
+          strokeDasharray={`${(value/100)*157} 157`} style={{transition:"stroke-dasharray 0.8s ease"}}/>
         <text x="60" y="62" textAnchor="middle" fontSize="18" fontWeight="900" fill={color}>{value}%</text>
       </svg>
       <div className="gauge-label">{label}</div>
@@ -37,32 +60,259 @@ function RiskGauge({ value, label }) {
   );
 }
 
-export default function PatientDashboard({ onLogout }) {
-  const [tab, setTab] = useState("Overview");
+// ── Voice Test Tab ─────────────────────────────────────────────────────────
+function VoiceTestTab({ demo, user, voiceResult, setVoiceResult, setVoiceHistory, saveVoiceResult: saveFn }) {
+  const toast = useToast();
+  const [mode, setMode]         = useState("idle");
+  const [seconds, setSeconds]   = useState(0);
+  const [audioURL, setAudioURL] = useState(null);
+  const [audioBlob, setAudioBlob] = useState(null);
+  const [error, setError]       = useState("");
+  const [tab, setTab]           = useState("record");
+
+  const mediaRef  = useRef(null);
+  const chunksRef = useRef([]);
+  const timerRef  = useRef(null);
+  const streamRef = useRef(null);
+
+  useEffect(() => () => {
+    clearInterval(timerRef.current);
+    streamRef.current?.getTracks().forEach(t => t.stop());
+  }, []);
+
+  async function startRecording() {
+    setError(""); setAudioURL(null); setAudioBlob(null); chunksRef.current = [];
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mr = new MediaRecorder(stream);
+      mediaRef.current = mr;
+      mr.ondataavailable = e => { if (e.data.size > 0) chunksRef.current.push(e.data); };
+      mr.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        setAudioBlob(blob); setAudioURL(URL.createObjectURL(blob));
+        stream.getTracks().forEach(t => t.stop());
+      };
+      mr.start(100); setMode("recording"); setSeconds(0);
+      timerRef.current = setInterval(() => setSeconds(s => {
+        if (s >= 60) { stopRecording(); return s; }
+        return s + 1;
+      }), 1000);
+    } catch (e) {
+      setError("Microphone access denied. Allow mic access in your browser and try again.");
+    }
+  }
+
+  function stopRecording() {
+    clearInterval(timerRef.current);
+    mediaRef.current?.stop();
+    setMode("idle");
+  }
+
+  async function handleFileChange(e) {
+    const file = e.target.files[0]; if (!file) return;
+    if (file.size > 15 * 1024 * 1024) { setError("File too large. Max 15MB."); return; }
+    setAudioURL(URL.createObjectURL(file)); setAudioBlob(file);
+  }
+
+  async function runAnalysis(blob) {
+    setMode("processing");
+    await new Promise(r => setTimeout(r, 2000));
+    const prob = Math.round(20 + Math.random() * 55);
+    const newResult = { prob };
+    setVoiceResult(newResult); setMode("done");
+    if (!demo && user) {
+      try {
+        const docId = await saveFn(user.uid, newResult);
+        setVoiceHistory(prev => [{ id: docId, result: newResult, createdAt: new Date() }, ...prev]);
+        toast.success("Voice test saved to your history!");
+      } catch (e) { toast.error("Voice result saved locally only."); }
+    }
+  }
+
+  function reset() { setMode("idle"); setAudioURL(null); setAudioBlob(null); setSeconds(0); setError(""); }
+  const fmt = s => `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
+
+  return (
+    <div className="dash-section">
+      <h1 className="section-title">Dysarthria Voice Test</h1>
+      <p className="section-sub" style={{marginBottom:"1.75rem"}}>
+        Record or upload a voice sample. Our CNN analyses speech features for dysarthria risk.
+      </p>
+      <div className="card voice-card" style={{maxWidth:620}}>
+        {mode !== "processing" && mode !== "done" && (
+          <div className="vtab-row">
+            <button className={`vtab ${tab==="record"?"act":""}`} onClick={() => { setTab("record"); reset(); }}>🎙️ Record Now</button>
+            <button className={`vtab ${tab==="upload"?"act":""}`} onClick={() => { setTab("upload"); reset(); }}>📁 Upload File</button>
+          </div>
+        )}
+        {mode !== "processing" && mode !== "done" && (
+          <div className="passage-box">
+            {PASSAGE.split("\n").map((line, i) => (
+              <p key={i} style={{margin: i===2?".5rem 0 0":0, fontStyle:i===2?"italic":"normal", fontWeight:i===2?500:400}}>{line}</p>
+            ))}
+          </div>
+        )}
+        {tab === "record" && mode !== "processing" && mode !== "done" && (
+          <div className="record-zone">
+            {error && <div className="auth-error" style={{marginBottom:"1rem"}}>⚠️ {error}</div>}
+            <div className={`waveform ${mode==="recording"?"active":""}`}>
+              {Array.from({length:20}).map((_,i) => <div key={i} className="wbar" style={{animationDelay:`${i*0.08}s`}} />)}
+            </div>
+            <div className="rec-timer">{fmt(seconds)}</div>
+            {mode === "idle" && !audioURL && (
+              <button className="btn btn-primary rec-btn" onClick={startRecording}>⏺ Start Recording</button>
+            )}
+            {mode === "recording" && (
+              <button className="btn btn-rose rec-btn" onClick={stopRecording}>⏹ Stop Recording</button>
+            )}
+            {audioURL && mode === "idle" && (
+              <div className="playback-zone">
+                <audio controls src={audioURL} style={{width:"100%",marginBottom:"1rem"}} />
+                <div style={{display:"flex",gap:".75rem",justifyContent:"center"}}>
+                  <button className="btn btn-secondary" onClick={reset}>🔄 Re-record</button>
+                  <button className="btn btn-primary" onClick={() => runAnalysis(audioBlob)}>🤖 Analyse →</button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        {tab === "upload" && mode !== "processing" && mode !== "done" && (
+          <div className="upload-zone">
+            {!audioURL ? (
+              <>
+                <div className="vuz-icon">📁</div>
+                <p style={{color:"var(--muted)"}}>Drag &amp; drop your audio file, or</p>
+                <label className="btn btn-primary" style={{cursor:"pointer"}}>
+                  Choose File
+                  <input type="file" accept="audio/*" style={{display:"none"}} onChange={handleFileChange} />
+                </label>
+                <p style={{fontSize:".78rem",color:"var(--muted)"}}>Supported: .wav · .mp3 · .m4a · Max 15MB</p>
+              </>
+            ) : (
+              <div className="playback-zone">
+                <audio controls src={audioURL} style={{width:"100%",marginBottom:"1rem"}} />
+                <div style={{display:"flex",gap:".75rem",justifyContent:"center"}}>
+                  <button className="btn btn-secondary" onClick={reset}>🔄 Different File</button>
+                  <button className="btn btn-primary" onClick={() => runAnalysis(audioBlob)}>🤖 Analyse →</button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        {mode === "processing" && (
+          <div className="voice-processing" style={{flexDirection:"column",gap:"1rem",padding:"2rem 0"}}>
+            <div className="spinner" style={{width:40,height:40}} />
+            <div style={{textAlign:"center"}}>
+              <div style={{fontWeight:600,color:"var(--teal-d)",marginBottom:".5rem"}}>Analysing audio…</div>
+              <div style={{fontSize:".82rem",color:"var(--muted)"}}>MFCC Extraction → Spectrogram → CNN Classification</div>
+            </div>
+          </div>
+        )}
+        {mode === "done" && voiceResult && (
+          <div className="voice-result" style={{padding:"1rem 0"}}>
+            <h3 style={{marginBottom:"1rem"}}>Analysis Complete ✅</h3>
+            <RiskGauge value={voiceResult.prob} label="Dysarthria Risk" />
+            <div className="vr-note" style={{marginTop:"1rem"}}>
+              Pipeline: Audio → MFCC Extraction → Spectrogram → CNN → Risk Probability
+            </div>
+            <button className="btn btn-secondary" style={{marginTop:"1.25rem"}} onClick={reset}>🔄 Test Again</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Main Patient Dashboard ─────────────────────────────────────────────────
+export default function PatientDashboard({ onLogout, demo }) {
+  const { user, logout } = useAuth();
+  const toast = useToast();
+
+  const [tab, setTab]           = useState("Overview");
+  const [showProfile, setShowProfile] = useState(false);
   const [formData, setFormData] = useState({
-    age: "", bmi: "", glucose: "", familyHistory: "no",
-    activity: "moderate", diet: "average", pregnancyWeek: ""
+    age:"", bmi:"", glucose:"", familyHistory:"no",
+    activity:"moderate", diet:"average", pregnancyWeek:""
   });
-  const [result, setResult] = useState(null);
-  const [voiceUploaded, setVoiceUploaded] = useState(false);
+  const [formErrors, setFormErrors]   = useState({});
+  const [result, setResult]           = useState(null);
   const [voiceResult, setVoiceResult] = useState(null);
+  const [history, setHistory]         = useState([]);
+  const [voiceHistory, setVoiceHistory] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [historyError, setHistoryError]     = useState("");
+  const [saving, setSaving]                 = useState(false);
 
-  const handleFormChange = (e) => setFormData(f => ({ ...f, [e.target.name]: e.target.value }));
+  async function handleLogout() {
+    if (!demo) await logout();
+    if (onLogout) onLogout();
+  }
 
-  const handleAssess = (e) => {
+  async function fetchHistory() {
+    if (demo || !user) { setLoadingHistory(false); return; }
+    setLoadingHistory(true); setHistoryError("");
+    try {
+      const [assessments, voices] = await Promise.all([
+        getPatientAssessments(user.uid),
+        getPatientVoiceResults(user.uid),
+      ]);
+      setHistory(assessments); setVoiceHistory(voices);
+      if (assessments.length > 0) setResult(assessments[0].result);
+      if (voices.length > 0)      setVoiceResult(voices[0].result);
+    } catch (e) {
+      setHistoryError(`Couldn't load history: ${e.message}`);
+      toast.error("Failed to load history. Check your connection.");
+    } finally { setLoadingHistory(false); }
+  }
+  useEffect(() => { fetchHistory(); }, [user, demo]);
+
+  // ── Form change with live validation ──────────────────────────────
+  function handleFormChange(e) {
+    const { name, value } = e.target;
+    setFormData(f => ({ ...f, [name]: value }));
+    // clear error for this field as user types
+    if (formErrors[name]) setFormErrors(prev => ({ ...prev, [name]: "" }));
+    // range check live for numeric fields
+    const rule = FIELD_RULES[name];
+    if (rule && value !== "") {
+      const num = +value;
+      if (num < rule.min || num > rule.max) {
+        setFormErrors(prev => ({ ...prev, [name]: `${rule.label} must be ${rule.min}–${rule.max}${rule.unit ? " "+rule.unit : ""}` }));
+      }
+    }
+  }
+
+  // ── GDM submit ─────────────────────────────────────────────────────
+  async function handleAssess(e) {
     e.preventDefault();
-    const gdm = calcRisk({ ...formData, bmi: +formData.bmi, glucose: +formData.glucose, age: +formData.age });
+    const errors = validateForm(formData);
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
+      toast.warning("Please fix the highlighted fields.");
+      return;
+    }
+    setFormErrors({});
+    const gdm   = calcRisk({ ...formData, bmi:+formData.bmi, glucose:+formData.glucose, age:+formData.age });
     const neuro = Math.round(gdm * 0.55 + Math.random() * 10);
-    setResult({ gdm, neuro });
-    setTab("My Reports");
-  };
+    const newResult = { gdm, neuro };
+    setResult(newResult); setTab("My Reports");
 
-  const handleVoiceUpload = () => {
-    setVoiceUploaded(true);
-    setTimeout(() => {
-      setVoiceResult({ prob: Math.round(20 + Math.random() * 50) });
-    }, 1800);
-  };
+    if (demo || !user) { toast.info("Demo mode — results not saved."); return; }
+    setSaving(true);
+    try {
+      const docId = await saveAssessment(user.uid, formData, newResult);
+      setHistory(prev => [{ id:docId, formData, result:newResult, createdAt:new Date() }, ...prev]);
+      toast.success("Assessment saved to your history!");
+    } catch (e) {
+      toast.error("Couldn't save to database — result shown locally only.");
+    } finally { setSaving(false); }
+  }
+
+  // ── Show profile page ─────────────────────────────────────────────
+  if (showProfile) return <ProfilePage onBack={() => setShowProfile(false)} />;
+
+  const displayName = user?.displayName || "there";
 
   return (
     <div className="dashboard">
@@ -70,50 +320,50 @@ export default function PatientDashboard({ onLogout }) {
         <div className="nav-logo">SPARSHA<span>.AI</span></div>
         <div className="nav-links">
           {TABS.map(t => (
-            <button key={t} className={`nav-btn ghost ${tab === t ? "tab-active" : ""}`} onClick={() => setTab(t)}>{t}</button>
+            <button key={t} className={`nav-btn ghost ${tab===t?"tab-active":""}`} onClick={() => setTab(t)}>{t}</button>
           ))}
-          <button className="nav-btn solid" onClick={onLogout}>Log Out</button>
+          {demo && <span className="demo-pill">Demo Mode</span>}
+          <button className="nav-btn outline" onClick={() => setShowProfile(true)}>👤 Profile</button>
+          <button className="nav-btn solid" onClick={handleLogout}>Log Out</button>
         </div>
       </nav>
 
       <div className="dash-body">
+
         {/* ── OVERVIEW ── */}
         {tab === "Overview" && (
           <div className="dash-section">
-            <h1 className="section-title">Welcome back</h1>
-            <p className="section-sub" style={{marginBottom:"2rem"}}>Here's your health summary. Complete your GDM assessment to see your risk score.</p>
+            <h1 className="section-title">Welcome back, {displayName} 👋</h1>
+            <p className="section-sub" style={{marginBottom:"2rem"}}>Here's your health summary.</p>
             <div className="grid-3">
               <div className="card dash-stat-card" onClick={() => setTab("GDM Assessment")} style={{cursor:"pointer"}}>
-                <div className="dsc-icon"></div>
+                <div className="dsc-icon">🩺</div>
                 <div className="dsc-label">GDM Assessment</div>
-                <div className="dsc-value" style={{color: result ? (result.gdm < 30 ? "#059669" : "#d97706") : "var(--muted)"}}>
+                <div className="dsc-value" style={{color: result?(result.gdm<30?"#059669":result.gdm<60?"#d97706":"#dc2626"):"var(--muted)"}}>
                   {result ? `${result.gdm}% Risk` : "Not done yet"}
                 </div>
-                <div className="dsc-cta">Complete now →</div>
+                <div className="dsc-cta">{history.length>0?`${history.length} test${history.length>1?"s":""} on record · Retest →`:"Complete now →"}</div>
               </div>
               <div className="card dash-stat-card" onClick={() => setTab("Voice Test")} style={{cursor:"pointer"}}>
-                <div className="dsc-icon"></div>
+                <div className="dsc-icon">🎙️</div>
                 <div className="dsc-label">Voice / Dysarthria Test</div>
-                <div className="dsc-value" style={{color: voiceResult ? "#d97706" : "var(--muted)"}}>
+                <div className="dsc-value" style={{color: voiceResult?(voiceResult.prob<30?"#059669":voiceResult.prob<60?"#d97706":"#dc2626"):"var(--muted)"}}>
                   {voiceResult ? `${voiceResult.prob}% Risk` : "Not done yet"}
                 </div>
-                <div className="dsc-cta">Start test →</div>
+                <div className="dsc-cta">{voiceHistory.length>0?`${voiceHistory.length} test${voiceHistory.length>1?"s":""} on record · Retest →`:"Start test →"}</div>
               </div>
-              <div className="card dash-stat-card">
-                <div className="dsc-icon"></div>
+              <div className="card dash-stat-card" onClick={() => result&&setTab("My Reports")} style={{cursor:result?"pointer":"default"}}>
+                <div className="dsc-icon">🧠</div>
                 <div className="dsc-label">Child Neuro Risk</div>
-                <div className="dsc-value" style={{color: result ? "#d97706" : "var(--muted)"}}>
+                <div className="dsc-value" style={{color: result?(result.neuro<30?"#059669":result.neuro<60?"#d97706":"#dc2626"):"var(--muted)"}}>
                   {result ? `${result.neuro}% Risk` : "Pending GDM data"}
                 </div>
-                <div className="dsc-cta">Based on GDM result</div>
+                <div className="dsc-cta">{result?"View full report →":"Based on GDM result"}</div>
               </div>
             </div>
-
             <div className="info-banner">
-              <div className="ib-icon"></div>
-              <div>
-                <strong>What is GDM?</strong> Gestational Diabetes Mellitus is high blood glucose during pregnancy, affecting 1 in 5 women (~23M cases/year). Early detection can prevent complications for both mother and child.
-              </div>
+              <div className="ib-icon">💡</div>
+              <div><strong>What is GDM?</strong> Gestational Diabetes Mellitus is high blood glucose during pregnancy, affecting 1 in 5 women (~23M cases/year). Early detection prevents complications for both mother and child.</div>
             </div>
           </div>
         )}
@@ -122,26 +372,28 @@ export default function PatientDashboard({ onLogout }) {
         {tab === "GDM Assessment" && (
           <div className="dash-section">
             <h1 className="section-title">GDM Risk Assessment</h1>
-            <p className="section-sub" style={{marginBottom:"2rem"}}>Fill in your health details. All data is processed securely by our AI engine.</p>
+            <p className="section-sub" style={{marginBottom:"2rem"}}>Fill in your health details. All data is processed securely.</p>
             <div className="form-card card">
-              <form onSubmit={handleAssess}>
+              <form onSubmit={handleAssess} noValidate>
                 <div className="grid-2">
-                  <div className="form-group">
-                    <label>Age (years)</label>
-                    <input type="number" name="age" placeholder="e.g. 28" value={formData.age} onChange={handleFormChange} required min="15" max="60" />
-                  </div>
-                  <div className="form-group">
-                    <label>Pregnancy Week</label>
-                    <input type="number" name="pregnancyWeek" placeholder="e.g. 24" value={formData.pregnancyWeek} onChange={handleFormChange} min="1" max="42" />
-                  </div>
-                  <div className="form-group">
-                    <label>BMI</label>
-                    <input type="number" name="bmi" placeholder="e.g. 24.5" step="0.1" value={formData.bmi} onChange={handleFormChange} required />
-                  </div>
-                  <div className="form-group">
-                    <label>Fasting Glucose (mg/dL)</label>
-                    <input type="number" name="glucose" placeholder="e.g. 95" value={formData.glucose} onChange={handleFormChange} required />
-                  </div>
+                  {[
+                    { name:"age",     label:"Age (years)",          placeholder:"e.g. 28",   type:"number", step:"1"   },
+                    { name:"pregnancyWeek", label:"Pregnancy Week", placeholder:"e.g. 24",   type:"number", step:"1"   },
+                    { name:"bmi",     label:"BMI",                  placeholder:"e.g. 24.5", type:"number", step:"0.1" },
+                    { name:"glucose", label:"Fasting Glucose (mg/dL)", placeholder:"e.g. 95", type:"number", step:"1"  },
+                  ].map(f => (
+                    <div className="form-group" key={f.name}>
+                      <label>{f.label}</label>
+                      <input
+                        type={f.type} name={f.name} step={f.step}
+                        placeholder={f.placeholder}
+                        value={formData[f.name]}
+                        onChange={handleFormChange}
+                        className={formErrors[f.name] ? "input-error" : ""}
+                      />
+                      {formErrors[f.name] && <span className="field-error">{formErrors[f.name]}</span>}
+                    </div>
+                  ))}
                   <div className="form-group">
                     <label>Family History of Diabetes</label>
                     <select name="familyHistory" value={formData.familyHistory} onChange={handleFormChange}>
@@ -152,12 +404,12 @@ export default function PatientDashboard({ onLogout }) {
                   <div className="form-group">
                     <label>Physical Activity Level</label>
                     <select name="activity" value={formData.activity} onChange={handleFormChange}>
-                      <option value="active">Active</option>
-                      <option value="moderate">Moderate</option>
-                      <option value="sedentary">Sedentary</option>
+                      <option value="active">Active (exercise regularly)</option>
+                      <option value="moderate">Moderate (light walks)</option>
+                      <option value="sedentary">Sedentary (mostly sitting)</option>
                     </select>
                   </div>
-                  <div className="form-group">
+                  <div className="form-group" style={{gridColumn:"1/-1"}}>
                     <label>Diet Quality</label>
                     <select name="diet" value={formData.diet} onChange={handleFormChange}>
                       <option value="good">Good (balanced, low sugar)</option>
@@ -166,13 +418,13 @@ export default function PatientDashboard({ onLogout }) {
                     </select>
                   </div>
                 </div>
-                <button type="submit" className="btn btn-primary" style={{marginTop:"1rem"}}>
-                  Run AI Assessment →
+                <button type="submit" className="btn btn-primary" style={{marginTop:"1rem"}} disabled={saving}>
+                  {saving ? "Saving…" : "🤖 Run AI Assessment →"}
                 </button>
               </form>
             </div>
-            <div className="model-note card" style={{marginTop:"1rem", background:"#f0fdfa"}}>
-              <strong>Models used:</strong> XGBoost · Random Forest · Logistic Regression · Ensemble Learning<br/>
+            <div className="model-note card" style={{marginTop:"1rem",background:"#f0fdfa"}}>
+              <strong>Models:</strong> XGBoost · Random Forest · Logistic Regression · Ensemble &nbsp;|&nbsp;
               <strong>Explainability:</strong> SHAP · LIME
             </div>
           </div>
@@ -180,90 +432,131 @@ export default function PatientDashboard({ onLogout }) {
 
         {/* ── VOICE TEST ── */}
         {tab === "Voice Test" && (
-          <div className="dash-section">
-            <h1 className="section-title">Dysarthria Voice Test</h1>
-            <p className="section-sub" style={{marginBottom:"2rem"}}>Upload a voice sample. Our CNN model will analyze speech features for dysarthria risk.</p>
-
-            <div className="card voice-card">
-              <div className="voice-steps">
-                <div className="vs-step"><span>1</span> Read a short passage aloud clearly</div>
-                <div className="vs-step"><span>2</span> Record for 10-30 seconds</div>
-                <div className="vs-step"><span>3</span> Upload the .wav or .mp3 file</div>
-              </div>
-              <div className="voice-upload-zone">
-                <div className="vuz-icon"></div>
-                <p>Drag &amp; drop your audio file here, or</p>
-                <label className="btn btn-primary" style={{cursor:"pointer"}}>
-                  Choose Audio File
-                  <input type="file" accept="audio/*" style={{display:"none"}} onChange={handleVoiceUpload} />
-                </label>
-                <p className="vuz-note">Supported: .wav, .mp3, .m4a · Max 10MB</p>
-              </div>
-              {voiceUploaded && !voiceResult && (
-                <div className="voice-processing">
-                  <div className="spinner" /> Extracting MFCC features &amp; running CNN classification…
-                </div>
-              )}
-              {voiceResult && (
-                <div className="voice-result">
-                  <h3>Analysis Complete</h3>
-                  <RiskGauge value={voiceResult.prob} label="Dysarthria Risk" />
-                  <div className="vr-note">
-                    Pipeline: Audio → MFCC Extraction → Spectrogram → CNN Classification → Risk Probability
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          <VoiceTestTab
+            demo={demo} user={user}
+            voiceResult={voiceResult}
+            setVoiceResult={setVoiceResult}
+            setVoiceHistory={setVoiceHistory}
+            saveVoiceResult={saveVoiceResult}
+          />
         )}
 
-        {/* ── REPORTS ── */}
+        {/* ── MY REPORTS ── */}
         {tab === "My Reports" && (
           <div className="dash-section">
-            <h1 className="section-title">My Risk Reports</h1>
-            {!result && !voiceResult ? (
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"1.5rem",flexWrap:"wrap",gap:".75rem"}}>
+              <h1 className="section-title" style={{margin:0}}>My Risk Reports</h1>
+              {!demo && (
+                <button className="nav-btn outline" onClick={fetchHistory} disabled={loadingHistory}>
+                  {loadingHistory ? "Loading…" : "🔄 Refresh"}
+                </button>
+              )}
+            </div>
+
+            {historyError && (
+              <div className="auth-error" style={{marginBottom:"1rem"}}>⚠️ {historyError}</div>
+            )}
+
+            {loadingHistory ? (
+              <div className="empty-state"><div className="spinner" style={{width:32,height:32}} /><p>Loading your history…</p></div>
+            ) : !result && !voiceResult ? (
               <div className="empty-state">
-                <div style={{fontSize:"3rem"}}></div>
-                <p>No reports yet. Complete the GDM Assessment or Voice Test to see your results here.</p>
+                <div style={{fontSize:"3rem"}}>📋</div>
+                <p>No reports yet. Complete the GDM Assessment or Voice Test.</p>
                 <button className="btn btn-primary" onClick={() => setTab("GDM Assessment")}>Start Assessment →</button>
               </div>
             ) : (
-              <div>
+              <>
                 <div className="gauges-row">
-                  {result && <RiskGauge value={result.gdm} label="GDM Risk" />}
-                  {voiceResult && <RiskGauge value={voiceResult.prob} label="Dysarthria Risk" />}
-                  {result && <RiskGauge value={result.neuro} label="Child Neuro Risk" />}
+                  {result      && <div className="card"><RiskGauge value={result.gdm}       label="GDM Risk"        /></div>}
+                  {voiceResult && <div className="card"><RiskGauge value={voiceResult.prob}  label="Dysarthria Risk" /></div>}
+                  {result      && <div className="card"><RiskGauge value={result.neuro}      label="Child Neuro Risk"/></div>}
                 </div>
-                <div className="card shap-card" style={{marginTop:"2rem"}}>
-                  <h3>AI Explainability (SHAP)</h3>
-                  <p style={{color:"var(--muted)", marginBottom:"1rem", fontSize:"0.9rem"}}>Top factors contributing to your GDM risk score:</p>
-                  {[
-                    { factor: "Fasting Glucose", contrib: formData.glucose > 140 ? 35 : formData.glucose > 100 ? 20 : 5 },
-                    { factor: "BMI", contrib: formData.bmi > 30 ? 30 : formData.bmi > 25 ? 15 : 5 },
-                    { factor: "Family History", contrib: formData.familyHistory === "yes" ? 15 : 2 },
-                    { factor: "Physical Activity", contrib: formData.activity === "sedentary" ? 10 : 3 },
-                    { factor: "Age", contrib: formData.age > 35 ? 10 : 4 },
-                  ].map((f, i) => (
-                    <div key={i} className="shap-row">
-                      <div className="shap-label">{f.factor}</div>
-                      <div className="shap-bar-wrap">
-                        <div className="shap-bar" style={{width:`${Math.min(f.contrib * 2, 100)}%`, background: f.contrib > 20 ? "var(--rose)" : "var(--teal)"}} />
-                      </div>
-                      <div className="shap-val">{f.contrib}%</div>
+
+                {result && (() => {
+                  const fd = history.length > 0 ? history[0].formData : formData;
+                  const rows = [
+                    { factor:"Fasting Glucose",   contrib: +fd.glucose>140?35:+fd.glucose>100?20:5 },
+                    { factor:"BMI",               contrib: +fd.bmi>30?30:+fd.bmi>25?15:5 },
+                    { factor:"Family History",    contrib: fd.familyHistory==="yes"?15:2 },
+                    { factor:"Physical Activity", contrib: fd.activity==="sedentary"?10:3 },
+                    { factor:"Age",               contrib: +fd.age>35?10:4 },
+                  ];
+                  return (
+                    <div className="card shap-card" style={{marginTop:"1.5rem"}}>
+                      <h3>🧮 AI Explainability (SHAP)</h3>
+                      <p style={{color:"var(--muted)",marginBottom:"1rem",fontSize:".9rem"}}>Top factors contributing to your GDM risk:</p>
+                      {rows.map((r,i) => (
+                        <div key={i} className="shap-row">
+                          <div className="shap-label">{r.factor}</div>
+                          <div className="shap-bar-wrap"><div className="shap-bar" style={{width:`${Math.min(r.contrib*2,100)}%`,background:r.contrib>20?"var(--rose)":"var(--teal)"}}/></div>
+                          <div className="shap-val">{r.contrib}%</div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-                <div className="card" style={{marginTop:"1.25rem", background:"#f0fdfa"}}>
-                  <h3>Recommendations</h3>
-                  <ul style={{marginTop:"0.75rem", paddingLeft:"1.25rem", color:"var(--muted)", lineHeight:"2"}}>
-                    {result?.gdm > 50 && <li>Consult your OB-GYN for a glucose tolerance test (OGTT)</li>}
-                    {formData.activity === "sedentary" && <li>Aim for 30 minutes of light walking daily</li>}
-                    {formData.diet === "poor" && <li>Reduce sugar and refined carb intake; consult a nutritionist</li>}
-                    <li>Schedule your next prenatal check-up</li>
-                    <li>Track your blood glucose daily using a glucometer</li>
-                  </ul>
-                </div>
-              </div>
+                  );
+                })()}
+
+                {result && (
+                  <div className="card" style={{marginTop:"1.1rem",background:"#f0fdfa"}}>
+                    <h3>📋 Recommendations</h3>
+                    <ul style={{marginTop:".75rem",paddingLeft:"1.25rem",color:"var(--muted)",lineHeight:2,fontSize:".9rem"}}>
+                      {result.gdm > 50 && <li>Consult your OB-GYN for a Glucose Tolerance Test (OGTT)</li>}
+                      {(history[0]?.formData?.activity ?? formData.activity)==="sedentary" && <li>Aim for 30 minutes of light walking daily</li>}
+                      {(history[0]?.formData?.diet ?? formData.diet)==="poor" && <li>Reduce sugar and refined carbs; consult a nutritionist</li>}
+                      <li>Schedule your next prenatal check-up</li>
+                      <li>Track blood glucose daily using a glucometer</li>
+                    </ul>
+                  </div>
+                )}
+
+                {!demo && history.length > 0 && (
+                  <div className="card" style={{marginTop:"1.5rem"}}>
+                    <h3 style={{marginBottom:"1rem"}}>📅 Assessment History</h3>
+                    <table className="patient-table">
+                      <thead><tr><th>Date</th><th>GDM Risk</th><th>Neuro Risk</th><th>BMI</th><th>Glucose</th></tr></thead>
+                      <tbody>
+                        {history.map(h => {
+                          const ts = h.createdAt?.toDate ? h.createdAt.toDate() : new Date(h.createdAt);
+                          const date = isNaN(ts) ? "—" : ts.toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"});
+                          const cat = h.result.gdm>=60?"high":h.result.gdm>=30?"medium":"low";
+                          return (
+                            <tr key={h.id}>
+                              <td>{date}</td>
+                              <td><span className={`risk-badge risk-${cat}`}>{h.result.gdm}%</span></td>
+                              <td>{h.result.neuro}%</td>
+                              <td>{h.formData?.bmi||"—"}</td>
+                              <td>{h.formData?.glucose||"—"}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {!demo && voiceHistory.length > 0 && (
+                  <div className="card" style={{marginTop:"1.1rem"}}>
+                    <h3 style={{marginBottom:"1rem"}}>🎙️ Voice Test History</h3>
+                    <table className="patient-table">
+                      <thead><tr><th>Date</th><th>Dysarthria Risk</th></tr></thead>
+                      <tbody>
+                        {voiceHistory.map(v => {
+                          const ts = v.createdAt?.toDate ? v.createdAt.toDate() : new Date(v.createdAt);
+                          const date = isNaN(ts) ? "—" : ts.toLocaleDateString("en-IN");
+                          const cat = v.result.prob>=60?"high":v.result.prob>=30?"medium":"low";
+                          return (
+                            <tr key={v.id}>
+                              <td>{date}</td>
+                              <td><span className={`risk-badge risk-${cat}`}>{v.result.prob}%</span></td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}

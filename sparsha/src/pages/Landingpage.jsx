@@ -16,7 +16,7 @@ const steps = [
 
 const team = [
   { name: "Rekharani Mahanta", role: "Team Leader", dept: "PhD Scholar, Mathematics", inst: "IIEST Shibpur", emoji: "👩‍🔬" },
-  { name: "Subhoshri Pal", role: "Deputy Team Leader", dept: "B.Tech 3rd Year, IT", inst: "IIEST Shibpur", emoji: "👩‍💻" },
+  { name: "Subhoshri Pal", role: "Deputy Team Leader", dept: "B.Tech 4th Year, IT", inst: "IIEST Shibpur", emoji: "👩‍💻" },
   { name: "Avik Kumar Das", role: "Teammate", dept: "PhD Scholar, ETC", inst: "IIEST Shibpur", emoji: "👨‍🔬" },
 ];
 
@@ -195,7 +195,7 @@ export default function LandingPage({ navigate }) {
       <footer className="footer">
         <div className="nav-logo">SPARSHA<span>.AI</span></div>
         <p>Predict • Prevent • Protect</p>
-        <p style={{color:"var(--muted)", fontSize:"0.85rem"}}>dummymail@gmail.com · IIEST Shibpur, India</p>
+        <p style={{color:"var(--muted)", fontSize:"0.85rem"}}>subhoshripal@gmail.com · IIEST Shibpur, India</p>
       </footer>
     </div>
   );
