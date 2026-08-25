@@ -3,43 +3,61 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { saveAssessment, getPatientAssessments, saveVoiceResult, getPatientVoiceResults } from "../services/db";
 import ProfilePage from "./ProfilePage";
+import OnboardingPage from "./OnboardingPage";
+import KickCounter from "./KickCounter";
+import PregnancyTimeline from "./PregnancyTimeline";
+import AccessRequests from "./AccessRequests";
 import "./Dashboard.css";
 
-const TABS = ["Overview", "GDM Assessment", "Voice Test", "My Reports"];
+const TABS = ["Overview", "Assessment", "My Reports", "Kick Counter", "Timeline", "Access"];
 
 const PASSAGE = `Please read this passage aloud clearly and at a natural pace:\n\n"The rainbow is a division of white light into many beautiful colours. These take the shape of a long round arch, with its path high above, and its two ends apparently beyond the horizon."`;
 
 // ── Validation rules ───────────────────────────────────────────────────────
 const FIELD_RULES = {
   age:           { min: 15,  max: 60,  label: "Age",            unit: "years" },
-  bmi:           { min: 10,  max: 60,  label: "BMI",            unit: "" },
+  weight:        { min: 30,  max: 200, label: "Weight",         unit: "kg"    },
+  height:        { min: 100, max: 220, label: "Height",         unit: "cm"    },
   glucose:       { min: 50,  max: 400, label: "Fasting Glucose", unit: "mg/dL" },
-  pregnancyWeek: { min: 1,   max: 42,  label: "Pregnancy Week", unit: "" },
+  pregnancyWeek: { min: 1,   max: 42,  label: "Pregnancy Week", unit: ""      },
 };
 
 function validateForm(data) {
   const errors = {};
-  if (!data.age)     errors.age     = "Age is required";
-  else if (+data.age < 15 || +data.age > 60)
-                     errors.age     = "Age must be between 15–60";
-  if (!data.bmi)     errors.bmi     = "BMI is required";
-  else if (+data.bmi < 10 || +data.bmi > 60)
-                     errors.bmi     = "BMI must be between 10–60";
-  if (!data.glucose) errors.glucose = "Fasting glucose is required";
-  else if (+data.glucose < 50 || +data.glucose > 400)
-                     errors.glucose = "Glucose must be between 50–400 mg/dL";
+  if (!data.age)    errors.age    = "Age is required";
+  else if (+data.age < 15 || +data.age > 60) errors.age = "Age must be 15–60";
+
+  if (!data.weight) errors.weight = "Weight is required";
+  else if (+data.weight < 30 || +data.weight > 200) errors.weight = "Weight must be 30–200 kg";
+
+  if (!data.height) errors.height = "Height is required";
+  else if (+data.height < 100 || +data.height > 220) errors.height = "Height must be 100–220 cm";
+
+  // glucose is optional — only validate if entered
+  if (data.glucose && (+data.glucose < 50 || +data.glucose > 400))
+    errors.glucose = "Glucose must be 50–400 mg/dL";
+
   if (data.pregnancyWeek && (+data.pregnancyWeek < 1 || +data.pregnancyWeek > 42))
-                     errors.pregnancyWeek = "Pregnancy week must be 1–42";
+    errors.pregnancyWeek = "Pregnancy week must be 1–42";
+
   return errors;
+}
+
+function calcBMI(weight, height) {
+  if (!weight || !height) return 0;
+  return +weight / ((+height / 100) ** 2);
 }
 
 function calcRisk(data) {
   let score = 0;
-  if (data.bmi > 30) score += 30; else if (data.bmi > 25) score += 15;
-  if (data.glucose > 140) score += 35; else if (data.glucose > 100) score += 20;
+  const bmi = data.bmi || calcBMI(data.weight, data.height);
+  if (bmi > 30) score += 30; else if (bmi > 25) score += 15;
+  if (data.glucose) {
+    if (+data.glucose > 140) score += 35; else if (+data.glucose > 100) score += 20;
+  }
   if (data.familyHistory === "yes") score += 15;
   if (data.activity === "sedentary") score += 10;
-  if (data.age > 35) score += 10;
+  if (+data.age > 35) score += 10;
   return Math.min(score, 100);
 }
 
@@ -61,7 +79,7 @@ function RiskGauge({ value, label }) {
 }
 
 // ── Voice Test Tab ─────────────────────────────────────────────────────────
-function VoiceTestTab({ demo, user, voiceResult, setVoiceResult, setVoiceHistory, saveVoiceResult: saveFn }) {
+function VoiceTestTab({ demo, user, voiceResult, setVoiceResult, setVoiceHistory, saveVoiceResult: saveFn, inline }) {
   const toast = useToast();
   const [mode, setMode]         = useState("idle");
   const [seconds, setSeconds]   = useState(0);
@@ -133,18 +151,13 @@ function VoiceTestTab({ demo, user, voiceResult, setVoiceResult, setVoiceHistory
   function reset() { setMode("idle"); setAudioURL(null); setAudioBlob(null); setSeconds(0); setError(""); }
   const fmt = s => `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
 
-  return (
-    <div className="dash-section">
-      <h1 className="section-title">Dysarthria Voice Test</h1>
-      <p className="section-sub" style={{marginBottom:"1.75rem"}}>
-        Record or upload a voice sample. Our CNN analyses speech features for dysarthria risk.
-      </p>
-      <div className="card voice-card" style={{maxWidth:620}}>
-        {mode !== "processing" && mode !== "done" && (
-          <div className="vtab-row">
-            <button className={`vtab ${tab==="record"?"act":""}`} onClick={() => { setTab("record"); reset(); }}>🎙️ Record Now</button>
-            <button className={`vtab ${tab==="upload"?"act":""}`} onClick={() => { setTab("upload"); reset(); }}>📁 Upload File</button>
-          </div>
+  const inner = (
+    <div className="card voice-card" style={{maxWidth: inline ? "100%" : 620, marginTop: inline ? "1rem" : 0}}>
+      {mode !== "processing" && mode !== "done" && (
+        <div className="vtab-row">
+          <button className={`vtab ${tab==="record"?"act":""}`} onClick={() => { setTab("record"); reset(); }}>🎙️ Record Now</button>
+          <button className={`vtab ${tab==="upload"?"act":""}`} onClick={() => { setTab("upload"); reset(); }}>📁 Upload File</button>
+        </div>
         )}
         {mode !== "processing" && mode !== "done" && (
           <div className="passage-box">
@@ -220,6 +233,17 @@ function VoiceTestTab({ demo, user, voiceResult, setVoiceResult, setVoiceHistory
           </div>
         )}
       </div>
+  );
+
+  if (inline) return inner;
+
+  return (
+    <div className="dash-section">
+      <h1 className="section-title">Dysarthria Voice Test</h1>
+      <p className="section-sub" style={{marginBottom:"1.75rem"}}>
+        Record or upload a voice sample. Our CNN analyses speech features for dysarthria risk.
+      </p>
+      {inner}
     </div>
   );
 }
@@ -232,8 +256,8 @@ export default function PatientDashboard({ onLogout, demo }) {
   const [tab, setTab]           = useState("Overview");
   const [showProfile, setShowProfile] = useState(false);
   const [formData, setFormData] = useState({
-    age:"", bmi:"", glucose:"", familyHistory:"no",
-    activity:"moderate", diet:"average", pregnancyWeek:""
+    age:"", weight:"", height:"", glucose:"", bp:"",
+    familyHistory:"no", activity:"moderate", diet:"average", pregnancyWeek:""
   });
   const [formErrors, setFormErrors]   = useState({});
   const [result, setResult]           = useState(null);
@@ -283,7 +307,6 @@ export default function PatientDashboard({ onLogout, demo }) {
     }
   }
 
-  // ── GDM submit ─────────────────────────────────────────────────────
   async function handleAssess(e) {
     e.preventDefault();
     const errors = validateForm(formData);
@@ -293,16 +316,17 @@ export default function PatientDashboard({ onLogout, demo }) {
       return;
     }
     setFormErrors({});
-    const gdm   = calcRisk({ ...formData, bmi:+formData.bmi, glucose:+formData.glucose, age:+formData.age });
+    const bmi = calcBMI(formData.weight, formData.height);
+    const gdm   = calcRisk({ ...formData, bmi, age: +formData.age, glucose: +formData.glucose || 0 });
     const neuro = Math.round(gdm * 0.55 + Math.random() * 10);
-    const newResult = { gdm, neuro };
+    const newResult = { gdm, neuro, bmi: +bmi.toFixed(1) };
     setResult(newResult); setTab("My Reports");
 
     if (demo || !user) { toast.info("Demo mode — results not saved."); return; }
     setSaving(true);
     try {
-      const docId = await saveAssessment(user.uid, formData, newResult);
-      setHistory(prev => [{ id:docId, formData, result:newResult, createdAt:new Date() }, ...prev]);
+      const docId = await saveAssessment(user.uid, { ...formData, bmi: +bmi.toFixed(1) }, newResult);
+      setHistory(prev => [{ id: docId, formData: { ...formData, bmi: +bmi.toFixed(1) }, result: newResult, createdAt: new Date() }, ...prev]);
       toast.success("Assessment saved to your history!");
     } catch (e) {
       toast.error("Couldn't save to database — result shown locally only.");
@@ -311,6 +335,11 @@ export default function PatientDashboard({ onLogout, demo }) {
 
   // ── Show profile page ─────────────────────────────────────────────
   if (showProfile) return <ProfilePage onBack={() => setShowProfile(false)} />;
+
+  // ── Onboarding gate — shown once after signup ─────────────────────
+  if (!demo && user && profile && !profile.onboardingComplete) {
+    return <OnboardingPage onComplete={() => {}} />;
+  }
 
   const displayName = user?.displayName || "there";
 
@@ -336,15 +365,15 @@ export default function PatientDashboard({ onLogout, demo }) {
             <h1 className="section-title">Welcome back, {displayName} 👋</h1>
             <p className="section-sub" style={{marginBottom:"2rem"}}>Here's your health summary.</p>
             <div className="grid-3">
-              <div className="card dash-stat-card" onClick={() => setTab("GDM Assessment")} style={{cursor:"pointer"}}>
+              <div className="card dash-stat-card" onClick={() => setTab("Assessment")} style={{cursor:"pointer"}}>
                 <div className="dsc-icon">🩺</div>
-                <div className="dsc-label">GDM Assessment</div>
+                <div className="dsc-label">GDM & Dysarthria Assessment</div>
                 <div className="dsc-value" style={{color: result?(result.gdm<30?"#059669":result.gdm<60?"#d97706":"#dc2626"):"var(--muted)"}}>
                   {result ? `${result.gdm}% Risk` : "Not done yet"}
                 </div>
                 <div className="dsc-cta">{history.length>0?`${history.length} test${history.length>1?"s":""} on record · Retest →`:"Complete now →"}</div>
               </div>
-              <div className="card dash-stat-card" onClick={() => setTab("Voice Test")} style={{cursor:"pointer"}}>
+              <div className="card dash-stat-card" onClick={() => setTab("Assessment")} style={{cursor:"pointer"}}>
                 <div className="dsc-icon">🎙️</div>
                 <div className="dsc-label">Voice / Dysarthria Test</div>
                 <div className="dsc-value" style={{color: voiceResult?(voiceResult.prob<30?"#059669":voiceResult.prob<60?"#d97706":"#dc2626"):"var(--muted)"}}>
@@ -369,31 +398,61 @@ export default function PatientDashboard({ onLogout, demo }) {
         )}
 
         {/* ── GDM ASSESSMENT ── */}
-        {tab === "GDM Assessment" && (
+        {/* ── COMBINED ASSESSMENT (GDM form + Voice) ── */}
+        {tab === "Assessment" && (
           <div className="dash-section">
-            <h1 className="section-title">GDM Risk Assessment</h1>
-            <p className="section-sub" style={{marginBottom:"2rem"}}>Fill in your health details. All data is processed securely.</p>
-            <div className="form-card card">
+            <h1 className="section-title">Health Assessment</h1>
+            <p className="section-sub" style={{marginBottom:"2rem"}}>Complete your GDM screening and voice test in one go.</p>
+
+            {/* ── GDM FORM ── */}
+            <div className="form-card card" style={{marginBottom:"1.5rem"}}>
+              <div className="pf-section-title">Section 1 — Clinical Data</div>
               <form onSubmit={handleAssess} noValidate>
                 <div className="grid-2">
-                  {[
-                    { name:"age",     label:"Age (years)",          placeholder:"e.g. 28",   type:"number", step:"1"   },
-                    { name:"pregnancyWeek", label:"Pregnancy Week", placeholder:"e.g. 24",   type:"number", step:"1"   },
-                    { name:"bmi",     label:"BMI",                  placeholder:"e.g. 24.5", type:"number", step:"0.1" },
-                    { name:"glucose", label:"Fasting Glucose (mg/dL)", placeholder:"e.g. 95", type:"number", step:"1"  },
-                  ].map(f => (
-                    <div className="form-group" key={f.name}>
-                      <label>{f.label}</label>
-                      <input
-                        type={f.type} name={f.name} step={f.step}
-                        placeholder={f.placeholder}
-                        value={formData[f.name]}
-                        onChange={handleFormChange}
-                        className={formErrors[f.name] ? "input-error" : ""}
-                      />
-                      {formErrors[f.name] && <span className="field-error">{formErrors[f.name]}</span>}
-                    </div>
-                  ))}
+                  <div className="form-group">
+                    <label>Pregnancy Week</label>
+                    <input type="number" name="pregnancyWeek" placeholder="e.g. 24"
+                      value={formData.pregnancyWeek} onChange={handleFormChange} min="1" max="42" />
+                    {formErrors.pregnancyWeek && <span className="field-error">{formErrors.pregnancyWeek}</span>}
+                  </div>
+                  <div className="form-group">
+                    <label>Age (years) *</label>
+                    <input type="number" name="age" placeholder="e.g. 28"
+                      value={formData.age} onChange={handleFormChange}
+                      className={formErrors.age?"input-error":""} />
+                    {formErrors.age && <span className="field-error">{formErrors.age}</span>}
+                  </div>
+                  <div className="form-group">
+                    <label>Weight (kg) *</label>
+                    <input type="number" name="weight" step="0.1" placeholder="e.g. 65"
+                      value={formData.weight||""} onChange={handleFormChange}
+                      className={formErrors.weight?"input-error":""} />
+                    {formErrors.weight && <span className="field-error">{formErrors.weight}</span>}
+                  </div>
+                  <div className="form-group">
+                    <label>Height (cm) *</label>
+                    <input type="number" name="height" step="0.1" placeholder="e.g. 160"
+                      value={formData.height||""} onChange={handleFormChange}
+                      className={formErrors.height?"input-error":""} />
+                    {formErrors.height && <span className="field-error">{formErrors.height}</span>}
+                    {formData.weight && formData.height && (
+                      <span style={{fontSize:".75rem",color:"var(--teal)",fontWeight:600}}>
+                        BMI: {(+formData.weight / ((+formData.height/100)**2)).toFixed(1)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="form-group">
+                    <label>Blood Pressure (optional)</label>
+                    <input type="text" name="bp" placeholder="e.g. 118/76"
+                      value={formData.bp||""} onChange={handleFormChange} />
+                  </div>
+                  <div className="form-group">
+                    <label>Fasting Glucose mg/dL (optional)</label>
+                    <input type="number" name="glucose" placeholder="e.g. 95"
+                      value={formData.glucose} onChange={handleFormChange}
+                      className={formErrors.glucose?"input-error":""} />
+                    {formErrors.glucose && <span className="field-error">{formErrors.glucose}</span>}
+                  </div>
                   <div className="form-group">
                     <label>Family History of Diabetes</label>
                     <select name="familyHistory" value={formData.familyHistory} onChange={handleFormChange}>
@@ -418,27 +477,29 @@ export default function PatientDashboard({ onLogout, demo }) {
                     </select>
                   </div>
                 </div>
-                <button type="submit" className="btn btn-primary" style={{marginTop:"1rem"}} disabled={saving}>
+
+                {/* ── VOICE SECTION inline ── */}
+                <div className="pf-section-title" style={{marginTop:"1.5rem"}}>Section 2 — Voice Recording (Dysarthria Screening)</div>
+                <VoiceTestTab
+                  demo={demo} user={user}
+                  voiceResult={voiceResult}
+                  setVoiceResult={setVoiceResult}
+                  setVoiceHistory={setVoiceHistory}
+                  saveVoiceResult={saveVoiceResult}
+                  inline
+                />
+
+                <button type="submit" className="btn btn-primary" style={{marginTop:"1.5rem"}} disabled={saving}>
                   {saving ? "Saving…" : "🤖 Run AI Assessment →"}
                 </button>
               </form>
             </div>
-            <div className="model-note card" style={{marginTop:"1rem",background:"#f0fdfa"}}>
+
+            <div className="model-note card" style={{background:"#f0fdfa"}}>
               <strong>Models:</strong> XGBoost · Random Forest · Logistic Regression · Ensemble &nbsp;|&nbsp;
               <strong>Explainability:</strong> SHAP · LIME
             </div>
           </div>
-        )}
-
-        {/* ── VOICE TEST ── */}
-        {tab === "Voice Test" && (
-          <VoiceTestTab
-            demo={demo} user={user}
-            voiceResult={voiceResult}
-            setVoiceResult={setVoiceResult}
-            setVoiceHistory={setVoiceHistory}
-            saveVoiceResult={saveVoiceResult}
-          />
         )}
 
         {/* ── MY REPORTS ── */}
@@ -463,7 +524,7 @@ export default function PatientDashboard({ onLogout, demo }) {
               <div className="empty-state">
                 <div style={{fontSize:"3rem"}}>📋</div>
                 <p>No reports yet. Complete the GDM Assessment or Voice Test.</p>
-                <button className="btn btn-primary" onClick={() => setTab("GDM Assessment")}>Start Assessment →</button>
+                <button className="btn btn-primary" onClick={() => setTab("Assessment")}>Start Assessment →</button>
               </div>
             ) : (
               <>
@@ -560,6 +621,11 @@ export default function PatientDashboard({ onLogout, demo }) {
             )}
           </div>
         )}
+
+        {tab === "Kick Counter"  && <KickCounter demo={demo} />}
+        {tab === "Timeline"      && <PregnancyTimeline demo={demo} />}
+        {tab === "Access"        && <AccessRequests demo={demo} />}
+
       </div>
     </div>
   );

@@ -58,8 +58,10 @@ export default function DoctorDashboard({ onLogout, demo }) {
         getAllPatients(),
         getAllAssessments(),
       ]);
-      setPatients(allPatients);
-      setAssessments(allAssessments);
+      // only show patients assigned to this doctor
+      const myPatients = allPatients.filter(p => p.assignedDoctorId === user?.uid);
+      setPatients(myPatients);
+      setAssessments(allAssessments.filter(a => myPatients.some(p => p.id === a.userId)));
 
       // merge: for each patient, grab their latest assessment
       const merged = allPatients.map(p => {
