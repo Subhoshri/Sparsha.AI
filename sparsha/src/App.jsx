@@ -1,8 +1,8 @@
 import { useAuth } from "./context/AuthContext";
 import LandingPage from "./pages/Landingpage";
 import LoginPage from "./pages/Loginpage";
-import PatientDashboard from "./pages/PatientDashboard";
-import DoctorDashboard from "./pages/DoctorDashboard";
+import PatientDashboard from "./pages/Patientdashboard";
+import DoctorDashboard from "./pages/Doctordashboard";
 import AdminDashboard from "./pages/AdminDashboard";
 import FamilyDashboard from "./pages/FamilyDashboard";
 import NotFoundPage from "./pages/NotFoundPage";
