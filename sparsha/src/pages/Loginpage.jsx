@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import LoadingScreen from "../components/LoadingScreen";
-import "./LoginPage.css";
+import "./Loginpage.css";
 
 const ROLES = [
   { id: "patient", label: "Patient",       icon: "🤱" },
